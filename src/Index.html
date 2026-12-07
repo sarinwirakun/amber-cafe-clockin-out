@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    :root { --amber: #c07a12; --ink: #2b2118; --muted: #7a6a5a; --bg: #fbf6ef; --ok: #2f7d4f; --warn: #a15c00; --bad: #b3261e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif; background: var(--bg); color: var(--ink); }
+    main { max-width: 420px; margin: 0 auto; padding: 28px 20px 40px; }
+    h1 { font-size: 20px; margin: 0 0 4px; color: var(--amber); }
+    .clock { font-size: 15px; color: var(--muted); margin-bottom: 24px; }
+    .hello { font-size: 26px; font-weight: 700; margin: 0 0 6px; }
+    .state { font-size: 16px; color: var(--muted); margin-bottom: 24px; }
+    button { display: block; width: 100%; padding: 22px 16px; margin: 0 0 14px; border-radius: 16px; border: 2px solid var(--amber);
+             background: #fff; color: var(--ink); font-size: 20px; font-weight: 700; }
+    button small { display: block; font-size: 14px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+    button.primary { background: var(--amber); color: #fff; }
+    button.primary small { color: #fbe9cf; }
+    button:disabled { opacity: .5; }
+    .msg { padding: 14px 16px; border-radius: 12px; font-size: 16px; line-height: 1.4; margin-top: 8px; white-space: pre-line; }
+    .msg.ok { background: #e3f3e8; color: var(--ok); }
+    .msg.warn { background: #fff1dc; color: var(--warn); }
+    .msg.bad { background: #fde7e5; color: var(--bad); }
+    .msg.info { background: #efe8de; color: var(--ink); }
+    footer { margin-top: 32px; font-size: 12px; color: var(--muted); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Amber Café · Time Clock</h1>
+  <div class="clock" id="clock"></div>
+
+  <div id="ready" class="hidden">
+    <p class="hello" id="hello"></p>
+    <p class="state" id="state"></p>
+    <button id="btnIn" onclick="doClock('IN')">Clock in<small>ลงเวลาเข้างาน</small></button>
+    <button id="btnOut" onclick="doClock('OUT')">Clock out<small>ลงเวลาออกงาน</small></button>
+  </div>
+
+  <div id="msg" class="msg info">Loading…</div>
+
+  <footer>Network IP: <span id="ip">checking…</span></footer>
+</main>
+
+<script>
+  var SETUP_CODE = <?!= JSON.stringify(setupCode) ?>;
+  var KEY = 'amberTimeClockToken';
+  var ipPromise = getIp();
+
+  function $(id) { return document.getElementById(id); }
+  function show(text, kind) { var m = $('msg'); m.textContent = text; m.className = 'msg ' + (kind || 'info'); m.classList.remove('hidden'); }
+  function hideMsg() { $('msg').classList.add('hidden'); }
+  function store(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} }
+  function load() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+
+  function run(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      r[fn].apply(r, args);
+    });
+  }
+
+  function getIp() {
+    var ctrl = new AbortController();
+    setTimeout(function () { ctrl.abort(); }, 6000);
+    return fetch('https://api.ipify.org?format=json', { signal: ctrl.signal, cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { $('ip').textContent = j.ip; return j.ip; })
+      .catch(function () { $('ip').textContent = 'unknown'; return null; });
+  }
+
+  function getLocation() {
+    return new Promise(function (resolve) {
+      if (!navigator.geolocation) return resolve({ locationError: 'not supported' });
+      navigator.geolocation.getCurrentPosition(
+        function (p) { resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }); },
+        function (err) {
+          var why = { 1: 'permission denied', 2: 'unavailable', 3: 'timed out' }[err.code] || 'error';
+          resolve({ locationError: why });
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  }
+
+  function inAppBrowser() {
+    return /\bLine\/|FBAN|FBAV|Instagram|Messenger/i.test(navigator.userAgent);
+  }
+
+  function tick() {
+    $('clock').textContent = new Date().toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function render(status) {
+    $('ready').classList.remove('hidden');
+    $('hello').textContent = 'Hi, ' + status.name;
+    var inNow = !!status.clockedInSince;
+    $('state').textContent = inNow ? 'Clocked in since ' + status.clockedInSince : 'Not clocked in';
+    $('btnIn').className = inNow ? '' : 'primary';
+    $('btnOut').className = inNow ? 'primary' : '';
+  }
+
+  function notRegistered() {
+    $('ready').classList.add('hidden');
+    show('This phone isn’t set up yet.\nAsk the Owner for your personal setup link and open it on this phone.', 'info');
+  }
+
+  function refresh() {
+    var token = load();
+    if (!token) return notRegistered();
+    return run('getStatus', token).then(function (s) {
+      if (!s.ok) { store(null); return notRegistered(); }
+      render(s);
+    });
+  }
+
+  function setup() {
+    if (inAppBrowser()) {
+      show('Please open this link in Safari or Chrome, not inside LINE / Facebook.\nTap ⋯ and choose “Open in browser”.', 'warn');
+      return Promise.resolve();
+    }
+    show('Setting up this phone…');
+    return run('registerPhone', SETUP_CODE).then(function (r) {
+      if (!r.ok) return show(r.message, 'bad');
+      store(r.token);
+      return refresh().then(function () {
+        show('✅ This phone is now set up for ' + r.name + '.\nFrom now on, just scan the café QR to clock in and out.', 'ok');
+      });
+    });
+  }
+
+  function doClock(type) {
+    var token = load();
+    if (!token) return notRegistered();
+    $('btnIn').disabled = $('btnOut').disabled = true;
+    show('Checking your location…');
+    Promise.all([getLocation(), ipPromise]).then(function (res) {
+      var ctx = res[0];
+      ctx.ip = res[1];
+      ctx.device = navigator.userAgent;
+      show('Saving…');
+      return run(type === 'IN' ? 'clockIn' : 'clockOut', token, ctx);
+    }).then(function (r) {
+      if (!r.ok) {
+        if (r.code === 'UNREGISTERED') { store(null); notRegistered(); }
+        return show(r.message, 'bad');
+      }
+      var label = r.type === 'IN' ? 'Clock-in' : 'Clock-out';
+      if (r.flags.length) {
+        show('⚠️ ' + label + ' saved at ' + r.time + ', but flagged for the Owner:\n• ' + r.flags.join('\n• ') +
+             '\n\nTip: turn on Location and connect to the café Wi-Fi.', 'warn');
+      } else {
+        show('✅ ' + label + ' saved at ' + r.time + '.', 'ok');
+      }
+      return run('getStatus', token).then(function (s) { if (s.ok) render(s); });
+    }).catch(function (e) {
+      show('Something went wrong: ' + (e && e.message ? e.message : e) + '\nPlease try again.', 'bad');
+    }).then(function () {
+      $('btnIn').disabled = $('btnOut').disabled = false;
+    });
+  }
+
+  tick(); setInterval(tick, 15000);
+  (SETUP_CODE ? setup() : refresh().then(function () { if (load()) hideMsg(); }))
+    .catch(function (e) { show('Could not load: ' + (e && e.message ? e.message : e), 'bad'); });
+</script>
+</body>
+</html>

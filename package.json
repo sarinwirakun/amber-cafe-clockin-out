@@ -1,0 +1,8 @@
+{
+  "name": "amber-cafe-clockin-out",
+  "private": true,
+  "description": "QR clock-in / clock-out for Amber Café, stored in Google Sheets via Google Apps Script.",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif; text-align: center; color: #2b2118; }
+    h2 { margin: 8px 0 2px; color: #c07a12; }
+    p { margin: 4px 0; }
+    #qr svg { width: 340px; height: 340px; }
+    button { margin-top: 12px; padding: 10px 24px; font-size: 16px; }
+    @media print { button { display: none; } }
+  </style>
+</head>
+<body>
+  <h2>Amber Café</h2>
+  <p><b>Scan to clock in / out</b></p>
+  <p>สแกนเพื่อลงเวลาเข้า-ออกงาน</p>
+  <div id="qr"></div>
+  <button onclick="window.print()">Print</button>
+  <script>
+    var qr = qrcode(0, 'M');
+    qr.addData(<?!= JSON.stringify(url) ?>);
+    qr.make();
+    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+  </script>
+</body>
+</html>
